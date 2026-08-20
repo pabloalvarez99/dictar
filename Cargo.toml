@@ -1,0 +1,29 @@
+[package]
+name = "dictar"
+version = "0.1.0"
+edition = "2021"
+description = "Dictado local personal (push-to-talk) — Rust + whisper.cpp, 100% offline"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+arboard = "3"
+cpal = "0.15"
+ctrlc = "3"
+device_query = "2"
+directories = "5"
+enigo = "0.3"
+hound = "3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "multipart", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = 3

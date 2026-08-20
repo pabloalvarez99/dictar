@@ -1,0 +1,34 @@
+# dictar — config personal local
+# Copia a: %APPDATA%\dictar\config.toml  (se crea solo al primer run)
+
+# Toggle: F9 inicia/detiene grabación y transcribe al soltar el toggle.
+# Códigos: https://docs.rs/device_query (Keycode)
+hotkey = "F9"
+
+# es | en | auto
+language = "es"
+
+# Whisper model GGML (ya tenés base de OpenWhispr)
+model_path = "C:\\Users\\pablo\\.cache\\openwhispr\\whisper-models\\ggml-base.bin"
+
+# whisper-server prebuilt (OpenWhispr lo trae). Si lo desinstalás, copiá el bin a D:\\Tools\\dictar\\engine\\
+whisper_server = "C:\\Program Files\\OpenWhispr\\resources\\bin\\whisper-server-win32-x64.exe"
+
+# Puerto local del motor ASR (solo localhost)
+host = "127.0.0.1"
+port = 8178
+
+# Threads de inferencia (i3-10105F = 4c/8t → 6 es buen balance)
+threads = 6
+
+# Prompt de estilo (puntuación / español chileno / vocab técnico)
+prompt = "Transcripción en español chileno con puntuación correcta. Nombres: Pablo, FarmaciaCompare, firstmate, Cloudflare, Obsidian."
+
+# Pegar con Ctrl+V al terminar (si false, solo clipboard)
+auto_paste = true
+
+# Limpiar fillers comunes del español
+cleanup = true
+
+# Beep al start/stop (Windows MessageBeep)
+beeps = true
