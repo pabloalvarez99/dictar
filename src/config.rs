@@ -1,7 +1,8 @@
 use anyhow::{bail, Context, Result};
-use directories::ProjectDirs;
+use directories::{ProjectDirs, UserDirs};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,24 +20,8 @@ pub struct Config {
     pub beeps: bool,
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            hotkey: "F9".into(),
-            language: "es".into(),
-            model_path: r"C:\Users\pablo\.cache\openwhispr\whisper-models\ggml-base.bin".into(),
-            whisper_server: r"C:\Program Files\OpenWhispr\resources\bin\whisper-server-win32-x64.exe"
-                .into(),
-            host: "127.0.0.1".into(),
-            port: 8178,
-            threads: 6,
-            prompt: "Transcripción en español chileno con puntuación correcta.".into(),
-            auto_paste: true,
-            cleanup: true,
-            beeps: true,
-        }
-    }
-}
+/// La configuración que se copia la primera vez. Va dentro del programa: sirve en cualquier equipo.
+const DEFAULT: &str = include_str!("../config.default.toml");
 
 impl Config {
     pub fn load() -> Result<(Self, PathBuf)> {
@@ -45,21 +30,35 @@ impl Config {
         let path = dir.join("config.toml");
 
         if !path.exists() {
-            let bundled = Path::new(env!("CARGO_MANIFEST_DIR")).join("config.default.toml");
-            if bundled.exists() {
-                fs::copy(&bundled, &path)
-                    .with_context(|| format!("copy default config → {}", path.display()))?;
-            } else {
-                let default = Self::default();
-                fs::write(&path, toml::to_string_pretty(&default)?)?;
-            }
+            fs::write(&path, DEFAULT)
+                .with_context(|| format!("write default config → {}", path.display()))?;
         }
 
         let raw = fs::read_to_string(&path)
             .with_context(|| format!("read config {}", path.display()))?;
-        let cfg: Config = toml::from_str(&raw).context("parse config.toml")?;
-        cfg.validate()?;
+        let cfg = Self::parse(&raw)?;
+        cfg.validate()
+            .with_context(|| format!("revisá {}", path.display()))?;
         Ok((cfg, path))
+    }
+
+    fn parse(raw: &str) -> Result<Self> {
+        let mut cfg: Config = toml::from_str(raw).context("parse config.toml")?;
+        cfg.model_path = expand_home(&cfg.model_path);
+        cfg.whisper_server = expand_home(&cfg.whisper_server);
+        cfg.check_host()?;
+        Ok(cfg)
+    }
+
+    /// El audio va solo al motor de este mismo equipo.
+    fn check_host(&self) -> Result<()> {
+        match self.host.parse::<Ipv4Addr>() {
+            Ok(ip) if ip.is_loopback() => Ok(()),
+            _ => bail!(
+                "host = \"{}\" no es este equipo. Usá 127.0.0.1: dictar no manda audio afuera.",
+                self.host
+            ),
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -87,6 +86,16 @@ impl Config {
     }
 }
 
+/// «~» al principio es la carpeta de quien usa el programa.
+fn expand_home(path: &str) -> String {
+    match (path.strip_prefix('~'), UserDirs::new()) {
+        (Some(rest), Some(user)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            format!("{}{rest}", user.home_dir().display())
+        }
+        _ => path.to_string(),
+    }
+}
+
 pub fn config_dir() -> Result<PathBuf> {
     ProjectDirs::from("dev", "pablo", "dictar")
         .map(|p| p.config_dir().to_path_buf())
@@ -97,4 +106,25 @@ pub fn data_dir() -> Result<PathBuf> {
     ProjectDirs::from("dev", "pablo", "dictar")
         .map(|p| p.data_local_dir().to_path_buf())
         .context("data dirs")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_config_is_for_whoever_runs_it() {
+        let home = UserDirs::new().unwrap().home_dir().display().to_string();
+        let cfg = Config::parse(DEFAULT).unwrap();
+        assert!(cfg.model_path.starts_with(&home), "{}", cfg.model_path);
+        assert!(!DEFAULT.contains("Users"), "ruta de otra persona");
+    }
+
+    #[test]
+    fn audio_goes_only_to_this_computer() {
+        for host in ["0.0.0.0", "192.168.1.20", "example.com", "127.0.0.1.example.com"] {
+            let raw = DEFAULT.replace("127.0.0.1\"", &format!("{host}\""));
+            assert!(Config::parse(&raw).is_err(), "{host}");
+        }
+    }
 }

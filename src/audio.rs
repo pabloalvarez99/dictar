@@ -3,7 +3,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, StreamConfig};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -25,6 +25,7 @@ impl Recorder {
         let samples_c = samples.clone();
         let rate_c = sample_rate.clone();
 
+        let (opened, is_open) = mpsc::channel();
         let join = thread::spawn(move || {
             let host = cpal::default_host();
             let device = host
@@ -44,10 +45,11 @@ impl Recorder {
             let stream = match sample_format {
                 SampleFormat::F32 => {
                     let samples = samples_c.clone();
+                    let stop = stop_c.clone();
                     device.build_input_stream(
                         &config,
                         move |data: &[f32], _| {
-                            if stop_c.load(Ordering::Relaxed) {
+                            if stop.load(Ordering::Relaxed) {
                                 return;
                             }
                             let mono = downmix_mono(data, channels);
@@ -98,6 +100,7 @@ impl Recorder {
             };
 
             stream.play()?;
+            let _ = opened.send(());
             while !stop_c.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(20));
             }
@@ -105,8 +108,12 @@ impl Recorder {
             Ok(())
         });
 
-        // leave mic a moment to open
-        thread::sleep(Duration::from_millis(80));
+        // Sin micrófono el hilo termina con el motivo: se dice ahora, no después de dictar.
+        if is_open.recv().is_err() {
+            join.join()
+                .map_err(|_| anyhow::anyhow!("audio thread panicked"))??;
+            bail!("no se pudo abrir el micrófono");
+        }
 
         Ok(Self {
             stop,
@@ -185,4 +192,17 @@ fn write_wav_i16(path: &Path, samples: &[f32], sample_rate: u32) -> Result<()> {
     }
     writer.finalize()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Solo dice algo donde no hay micrófono, como en la CI: con uno, abrirlo sería grabar a alguien.
+    #[test]
+    fn without_a_microphone_it_does_not_say_it_is_recording() {
+        if cpal::default_host().default_input_device().is_none() {
+            assert!(Recorder::start().is_err());
+        }
+    }
 }

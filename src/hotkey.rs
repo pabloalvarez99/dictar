@@ -5,7 +5,8 @@ use std::str::FromStr;
 pub fn parse_hotkey(s: &str) -> anyhow::Result<Keycode> {
     let k = s.trim();
     // Accept common aliases
-    let normalized = match k.to_ascii_uppercase().as_str() {
+    let upper = k.to_ascii_uppercase();
+    let normalized = match upper.as_str() {
         "F9" => "F9",
         "F8" => "F8",
         "F10" => "F10",
