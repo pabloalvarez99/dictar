@@ -6,7 +6,7 @@ mod hotkey;
 mod paste;
 mod server;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use audio::Recorder;
 use config::{data_dir, Config};
 use hotkey::{parse_hotkey, HotkeyWatcher};
@@ -42,6 +42,14 @@ fn run() -> Result<()> {
         cfg.language,
         cfg.model_path
     );
+
+    // `dictar grabacion.wav`: transcribe una grabación que quedó guardada.
+    if let Some(wav) = std::env::args_os().nth(1).map(PathBuf::from) {
+        anyhow::ensure!(wav.is_file(), "no existe {}", wav.display());
+        let _engine = WhisperServer::spawn(&cfg)?;
+        println!("{}", asr::transcribe(&cfg, &wav)?.trim());
+        return Ok(());
+    }
 
     let _engine = WhisperServer::spawn(&cfg)?;
 
@@ -99,36 +107,37 @@ fn run() -> Result<()> {
                             elapsed,
                             wav.display()
                         );
-                        match asr::transcribe(&cfg, &wav) {
+                        match asr::take(&cfg, &wav) {
                             Ok(raw) => {
                                 let text = if cfg.cleanup {
                                     cleanup::clean(&raw)
                                 } else {
                                     raw.trim().to_string()
                                 };
-                                if text.is_empty() {
-                                    println!("(silencio / sin texto)");
+                                if text.is_empty() || (cfg.cleanup && cleanup::is_silence(&text)) {
+                                    println!("(silencio, no se pega: «{}»)", raw.trim());
                                 } else {
                                     println!("→ {text}");
                                     if let Err(e) = paste::deliver(&text, cfg.auto_paste) {
                                         tracing::error!("paste failed: {e:#}");
-                                        println!("(texto en clipboard; paste falló: {e:#})");
+                                        println!("(no se pudo copiar o pegar; el texto está arriba: {e:#})");
                                     }
                                 }
                             }
                             Err(e) => {
                                 tracing::error!("ASR: {e:#}");
                                 println!("✗ ASR: {e:#}");
+                                println!("  Tu grabación quedó en {}", wav.display());
+                                println!("  Para transcribirla: cerrá con Ctrl+C y corré `dictar` con esa ruta. Después borrala.");
                             }
                         }
                     }
                     Err(e) => {
                         tracing::error!("stop/wav: {e:#}");
                         println!("✗ audio: {e:#}");
+                        let _ = std::fs::remove_file(&wav);
                     }
                 }
-                // cleanup temp
-                let _ = std::fs::remove_file(&wav);
             }
         }
         thread::sleep(Duration::from_millis(25));

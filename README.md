@@ -1,23 +1,23 @@
 # dictar
 
-Dictado local personal en **Rust** — alternativa liviana a OpenWhispr (Electron) en este PC.
+Dictado local en **Rust** para Windows: una alternativa liviana a OpenWhispr (Electron).
 
-**100% offline.** Audio no sale de la máquina.
+**El audio no sale de la máquina.** dictar solo habla con el motor de este equipo: no usa el proxy del sistema y rechaza un `host` que no sea `127.x`.
 
 ## Qué hace
 
 1. Arranca `whisper-server` (CPU) con tu modelo GGML.
-2. **F9** (configurable) = toggle: grabar mic → soltar toggle → transcribir → **Ctrl+V** en la app activa.
+2. **F9** (configurable) = toggle: grabar mic → otra vez F9 → transcribir → **Ctrl+V** en la app activa.
 3. Idioma default: **español**.
 
-## Por qué este diseño (eficiente en *este* hardware)
+## Por qué este diseño
 
 | Pieza | Elección | Motivo |
 |-------|----------|--------|
 | UI | sin Electron | OpenWhispr carga Chromium+Node+Qdrant; acá solo un `.exe` + motor |
 | ASR | `whisper-server` prebuilt | no hace falta CMake/MSVC para compilar whisper.cpp |
-| GPU | **CPU only** (`--no-gpu`) | GTX 1050 Ti 4 GB con historial de inestabilidad; base corre bien en i3+RAM |
-| Modelo | `ggml-base.bin` ya en cache OpenWhispr | ~141 MB, buen balance latencia/calidad para dictado ES |
+| GPU | **CPU only** (`--no-gpu`) | el modelo base corre bien en un procesador i3 |
+| Modelo | `ggml-base.bin`, el que descarga OpenWhispr | ~141 MB, buen balance latencia/calidad para dictado ES |
 | Hotkey | poll `device_query` | PTT/toggle simple sin event-loop Win32 |
 
 No reimplementamos meetings, notes, diarization, cloud agents. Solo dictado.
@@ -26,10 +26,10 @@ No reimplementamos meetings, notes, diarization, cloud agents. Solo dictado.
 
 - Windows 10/11
 - Micrófono
-- Modelo GGML (ya: `%USERPROFILE%\.cache\openwhispr\whisper-models\ggml-base.bin`)
+- Modelo GGML (`%USERPROFILE%\.cache\openwhispr\whisper-models\ggml-base.bin`)
 - `whisper-server-win32-x64.exe` (viene con OpenWhispr en `C:\Program Files\OpenWhispr\resources\bin\`)
 
-Si desinstalás OpenWhispr, copiá a `D:\Tools\dictar\engine\`:
+Si no querés tener OpenWhispr instalado, copiá a una carpeta tuya:
 
 - `whisper-server-win32-x64.exe`
 - todos los `ggml*.dll` + `libomp*.dll` del mismo directorio
@@ -39,7 +39,8 @@ y actualizá `whisper_server` en config.
 ## Build
 
 ```powershell
-cd "D:\Respaldo Proyectos\GitHub\06-scratch\dictar"
+git clone https://github.com/pabloalvarez99/dictar
+cd dictar
 cargo build --release
 ```
 
@@ -51,7 +52,17 @@ Binario: `target\release\dictar.exe`
 .\target\release\dictar.exe
 ```
 
-Primera corrida copia `config.default.toml` → `%APPDATA%\dictar\config.toml`.
+La primera corrida crea la configuración en tu carpeta de usuario y muestra la ruta. Si falta el modelo o el motor, dice cuál. En las rutas, `~` es tu carpeta de usuario.
+
+### Si falla la transcripción
+
+La grabación no se borra: dictar muestra dónde quedó. Para transcribirla, cerralo y corré:
+
+```powershell
+.\target\release\dictar.exe "ruta\de\la\grabacion.wav"
+```
+
+Ese archivo tiene tu voz: borralo cuando ya no lo necesites.
 
 ### Atajos
 
@@ -73,7 +84,7 @@ prompt = "…"           # vocab / estilo
 Modelos más grandes (si querés más calidad, más lentos en CPU):
 
 - `ggml-small.bin` / `ggml-small-q5_1.bin`
-- `ggml-medium` solo si tolerás latencia alta en este i3
+- `ggml-medium` solo si tolerás esperar más
 
 ## Flujo
 
@@ -94,9 +105,8 @@ $env:RUST_LOG="dictar=debug,whisper-server=debug"
 
 - [ ] Icono de bandeja (tray)
 - [ ] Hold-to-talk además de toggle
-- [ ] Comando `dictar file audio.wav`
-- [ ] Modelo `small` + prompt vocab FarmaciaCompare
-- [ ] Vulkan backend *si* la 1050 Ti queda estable
+- [ ] Modelo `small` + vocabulario propio en `prompt`
+- [ ] Vulkan para usar la GPU
 
 ## Relación con OpenWhispr
 

@@ -9,33 +9,41 @@ pub fn clean(text: &str) -> String {
         t = t.replace("  ", " ");
     }
 
-    // Fillers comunes (solo al inicio / como tokens sueltos simples)
-    for filler in [
-        "eh ", "eh, ", "este ", "este, ", "mmm ", "mm ", "ah ", "ah, ", "o sea, o sea",
-    ] {
-        if let Some(rest) = t.strip_prefix(filler) {
-            t = rest.to_string();
+    // Muletillas al inicio. «este» solo cuenta con coma: «este informe» es parte del dictado.
+    loop {
+        let (word, rest) = t.split_once(' ').unwrap_or((&t, ""));
+        let filler = matches!(word.to_lowercase().as_str(), "eh" | "eh," | "este," | "mmm" | "mmm," | "mm" | "mm," | "ah" | "ah,");
+        if !filler || rest.is_empty() {
+            break;
         }
-        if let Some(rest) = t.strip_prefix(&filler.to_ascii_uppercase()) {
-            t = rest.to_string();
-        }
-    }
-
-    // Hallucination típica de silence
-    let lower = t.to_lowercase();
-    if lower == "you" || lower == "thanks for watching" || lower == "thank you" || lower == "." {
-        return String::new();
-    }
-    if lower.contains("subtitulos realizados") || lower.contains("subtitles by") {
-        return String::new();
+        t = rest.to_string();
     }
 
     t.trim().to_string()
 }
 
+/// Lo que Whisper inventa cuando solo hay silencio. Vale para el texto completo, no para una parte:
+/// un dictado que nombra unos subtítulos no se bota.
+pub fn is_silence(text: &str) -> bool {
+    let t = text.trim().trim_end_matches(['.', '!']).to_lowercase();
+    let credits = ["subtitulos realizados", "subtítulos realizados", "subtitles by"];
+    matches!(t.as_str(), "" | "you" | "thank you" | "thanks for watching")
+        || (credits.iter().any(|c| t.starts_with(c)) && t.split_whitespace().count() <= 10)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_dictated_stays() {
+        assert_eq!(clean("este informe va mañana"), "este informe va mañana");
+        assert_eq!(clean("Eh, este, hola"), "hola");
+        assert!(!is_silence("Revisa el video: dice subtitles by Ana y falta corregir el minuto tres."));
+        assert!(!is_silence("Subtítulos realizados ayer por el equipo; falta que Ana revise los tres últimos y los mande"));
+        assert!(is_silence("Subtítulos realizados por la comunidad de Amara.org"));
+        assert!(is_silence(" Thank you."));
+    }
 
     #[test]
     fn strips_filler() {
